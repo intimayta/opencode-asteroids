@@ -62,6 +62,62 @@ const RADII  = [0, 16, 30, 50];   // por tamaño 1, 2, 3
 const SPEEDS = [0, 85, 55, 32];   // velocidad base por tamaño
 const POINTS = [0, 100, 50, 20];  // puntos por tamaño
 
+// ── ShootingStar (Estrella Fugaz) ────────────────────────────────────────────
+const SHOOTING_STAR_SPEED = 320;  // mucho más rápido que asteroides normales
+const SHOOTING_STAR_TTL   = 6;    // segundos antes de desaparecer
+const SHOOTING_STAR_POINTS = 500; // puntos bonus por destruirla
+
+class ShootingStar {
+  constructor(x, y) {
+    this.x = x;
+    this.y = y;
+    this.radius = 14;
+    this.dead = false;
+    this.ttl = SHOOTING_STAR_TTL;
+
+    const angle = rand(0, Math.PI * 2);
+    this.vx = Math.cos(angle) * SHOOTING_STAR_SPEED;
+    this.vy = Math.sin(angle) * SHOOTING_STAR_SPEED;
+    this.rot = rand(0, Math.PI * 2);
+    this.rotSpeed = rand(-8, 8); // rotación rápida
+
+    // Forma de estrella (5 puntas)
+    this.verts = [];
+    for (let i = 0; i < 10; i++) {
+      const a = (i / 10) * Math.PI * 2;
+      const r = this.radius * (i % 2 === 0 ? 1 : 0.4);
+      this.verts.push([Math.cos(a) * r, Math.sin(a) * r]);
+    }
+  }
+
+  update(dt) {
+    this.x = wrap(this.x + this.vx * dt, W);
+    this.y = wrap(this.y + this.vy * dt, H);
+    this.rot += this.rotSpeed * dt;
+    this.ttl -= dt;
+    if (this.ttl <= 0) this.dead = true;
+  }
+
+  draw() {
+    const alpha = Math.max(0.3, this.ttl / SHOOTING_STAR_TTL);
+    ctx.save();
+    ctx.translate(this.x, this.y);
+    ctx.rotate(this.rot);
+    ctx.strokeStyle = `rgba(255, 255, 100, ${alpha})`;
+    ctx.fillStyle = `rgba(255, 255, 100, ${alpha * 0.3})`;
+    ctx.lineWidth = 2;
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    ctx.moveTo(this.verts[0][0], this.verts[0][1]);
+    for (let i = 1; i < this.verts.length; i++)
+      ctx.lineTo(this.verts[i][0], this.verts[i][1]);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
+}
+
 class Asteroid {
   constructor(x, y, size = 3) {
     this.x    = x;
@@ -133,12 +189,14 @@ class Ship {
     this.invincible    = 3;
     this.shootCooldown = 0;
     this.dead          = false;
+    this.speedBoost    = 0;
   }
 
   update(dt) {
     if (this.dead) return;
     if (this.invincible    > 0) this.invincible    -= dt;
     if (this.shootCooldown > 0) this.shootCooldown -= dt;
+    if (this.speedBoost    > 0) this.speedBoost    -= dt;
 
     const ROT   = 3.5;   // rad/s
     const THRUST = 260;  // px/s²
@@ -148,9 +206,10 @@ class Ship {
     if (keys['ArrowRight']) this.angle += ROT * dt;
 
     this.thrusting = !!keys['ArrowUp'];
+    const thrustMult = this.speedBoost > 0 ? 2 : 1;
     if (this.thrusting) {
-      this.vx += Math.cos(this.angle) * THRUST * dt;
-      this.vy += Math.sin(this.angle) * THRUST * dt;
+      this.vx += Math.cos(this.angle) * THRUST * thrustMult * dt;
+      this.vy += Math.sin(this.angle) * THRUST * thrustMult * dt;
     }
 
     this.vx *= DRAG;
@@ -193,12 +252,62 @@ class Ship {
     if (this.thrusting && Math.random() > 0.35) {
       ctx.beginPath();
       ctx.moveTo(-8, -4);
-      ctx.lineTo(-8 - rand(6, 14), 0);
+      const flameLen = this.speedBoost > 0 ? rand(12, 22) : rand(6, 14);
+      ctx.lineTo(-8 - flameLen, 0);
       ctx.lineTo(-8,  4);
-      ctx.strokeStyle = 'rgba(255, 130, 0, 0.85)';
+      ctx.strokeStyle = this.speedBoost > 0 ? 'rgba(0, 255, 255, 0.9)' : 'rgba(255, 130, 0, 0.85)';
       ctx.stroke();
     }
 
+    ctx.restore();
+  }
+}
+
+// ── PowerUp ─────────────────────────────────────────────────────────────────────
+class PowerUp {
+  constructor(x, y, type = 'speed') {
+    this.x = x;
+    this.y = y;
+    this.type = type;
+    this.radius = 12;
+    this.dead = false;
+    this.ttl = 12;
+    this.rot = 0;
+    this.rotSpeed = 3;
+    const angle = rand(0, Math.PI * 2);
+    this.vx = Math.cos(angle) * 15;
+    this.vy = Math.sin(angle) * 15;
+  }
+
+  update(dt) {
+    this.x = wrap(this.x + this.vx * dt, W);
+    this.y = wrap(this.y + this.vy * dt, H);
+    this.rot += this.rotSpeed * dt;
+    this.ttl -= dt;
+    if (this.ttl <= 0) this.dead = true;
+  }
+
+  draw() {
+    ctx.save();
+    ctx.translate(this.x, this.y);
+    ctx.rotate(this.rot);
+    ctx.strokeStyle = '#0ff';
+    ctx.lineWidth = 2;
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    ctx.moveTo(0, -12);
+    ctx.lineTo(3, -2);
+    ctx.lineTo(-1, -2);
+    ctx.lineTo(2, 12);
+    ctx.lineTo(-3, 2);
+    ctx.lineTo(1, 2);
+    ctx.closePath();
+    ctx.stroke();
+    if (Math.floor(this.ttl * 4) % 2 === 0) {
+      ctx.strokeStyle = 'rgba(0,255,255,0.5)';
+      ctx.lineWidth = 4;
+      ctx.stroke();
+    }
     ctx.restore();
   }
 }
@@ -236,7 +345,7 @@ class Particle {
 }
 
 // ── Estado del juego ──────────────────────────────────────────────────────────
-let ship, bullets, asteroids, particles;
+let ship, bullets, asteroids, shootingStars, particles, powerups;
 let score, lives, level;
 let state;      // 'playing' | 'dead' | 'gameover'
 let deadTimer;
@@ -249,7 +358,12 @@ function spawnAsteroids(count) {
       x = rand(0, W);
       y = rand(0, H);
     } while (Math.hypot(x - W / 2, y - H / 2) < SAFE_DIST);
-    asteroids.push(new Asteroid(x, y, 3));
+    // 8% chance to spawn a shooting star instead of regular asteroid
+    if (Math.random() < 0.08) {
+      shootingStars.push(new ShootingStar(x, y));
+    } else {
+      asteroids.push(new Asteroid(x, y, 3));
+    }
   }
 }
 
@@ -257,7 +371,9 @@ function initGame() {
   ship          = new Ship();
   bullets   = [];
   asteroids = [];
+  shootingStars = [];
   particles = [];
+  powerups  = [];
   score  = 0;
   lives  = 3;
   level  = 1;
@@ -269,6 +385,8 @@ function nextLevel() {
   level++;
   bullets   = [];
   particles = [];
+  powerups  = [];
+  shootingStars = [];
   ship.reset();
   spawnAsteroids(3 + level);
 }
@@ -315,10 +433,14 @@ function update(dt) {
   ship.update(dt);
   bullets.forEach(b => b.update(dt));
   asteroids.forEach(a => a.update(dt));
+  shootingStars.forEach(s => s.update(dt));
   particles.forEach(p => p.update(dt));
+  powerups.forEach(p => p.update(dt));
 
-  bullets   = bullets.filter(b => !b.dead);
-  particles = particles.filter(p => !p.dead);
+  bullets        = bullets.filter(b => !b.dead);
+  particles      = particles.filter(p => !p.dead);
+  powerups       = powerups.filter(p => !p.dead);
+  shootingStars  = shootingStars.filter(s => !s.dead);
 
   // Bala vs asteroide
   const newAsteroids = [];
@@ -330,6 +452,18 @@ function update(dt) {
         score += POINTS[a.size];
         explode(a.x, a.y, a.size * 5);
         newAsteroids.push(...a.split());
+        if (Math.random() < 0.12) {
+          powerups.push(new PowerUp(a.x, a.y, 'speed'));
+        }
+      }
+    }
+    // Bala vs estrella fugaz
+    for (const s of shootingStars) {
+      if (!s.dead && !b.dead && dist(b, s) < s.radius) {
+        b.dead = true;
+        s.dead = true;
+        score += SHOOTING_STAR_POINTS;
+        explode(s.x, s.y, 12);
       }
     }
   }
@@ -343,6 +477,22 @@ function update(dt) {
         killShip();
         break;
       }
+    }
+    // Nave vs estrella fugaz
+    for (const s of shootingStars) {
+      if (!s.dead && dist(ship, s) < ship.radius + s.radius * 0.82) {
+        killShip();
+        break;
+      }
+    }
+  }
+
+  // Nave vs powerup
+  for (const p of powerups) {
+    if (!p.dead && dist(ship, p) < ship.radius + p.radius) {
+      p.dead = true;
+      ship.speedBoost = 5;
+      explode(p.x, p.y, 6);
     }
   }
 
@@ -381,6 +531,11 @@ function drawHUD() {
   for (let i = 0; i < lives; i++)
     drawLifeIcon(W - 16 - i * 22, 18);
 
+  if (ship.speedBoost > 0) {
+    ctx.textAlign = 'right';
+    ctx.fillStyle = '#0ff';
+    ctx.fillText(`⚡ SPEED ${ship.speedBoost.toFixed(1)}s`, W - 14, 48);
+  }
 }
 
 function drawOverlay(title, sub) {
@@ -399,7 +554,9 @@ function draw() {
 
   particles.forEach(p => p.draw());
   asteroids.forEach(a => a.draw());
+  shootingStars.forEach(s => s.draw());
   bullets.forEach(b => b.draw());
+  powerups.forEach(p => p.draw());
   ship.draw();
 
   drawHUD();
